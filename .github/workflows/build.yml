@@ -1,0 +1,117 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main, develop, 'ktucker/*' ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  # Build for x86_64 (native) with tests
+  build-native:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        build-type: [Debug, Release]
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake build-essential
+        # Add camera/CV libraries here when needed:
+        # sudo apt-get install -y libopencv-dev
+    
+    - name: Configure CMake
+      run: |
+        cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.build-type }}
+    
+    - name: Build
+      run: cmake --build build --config ${{ matrix.build-type }} -j$(nproc)
+    
+    - name: Test
+      working-directory: build
+      run: |
+        # Add test commands here when tests are implemented
+        # ctest --output-on-failure
+        echo "Tests will be added here"
+    
+    - name: Upload Native Build Artifacts
+      if: matrix.build-type == 'Release'
+      uses: actions/upload-artifact@v4
+      with:
+        name: camera-service-linux-x86_64
+        path: build/src/camera-service/camera-service
+
+  # Cross-compile for Raspberry Pi (ARM)
+  build-arm:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch:
+          - name: armhf
+            compiler: arm-linux-gnueabihf
+            display: ARM 32-bit (Pi 1-3)
+          - name: aarch64
+            compiler: aarch64-linux-gnu
+            display: ARM 64-bit (Pi 3B+/4/5)
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install Cross-Compilation Toolchain
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake gcc-${{ matrix.arch.compiler }} g++-${{ matrix.arch.compiler }}
+    
+    - name: Create ARM Toolchain File
+      run: |
+        cat > cmake/toolchain-${{ matrix.arch.name }}.cmake << EOF
+        set(CMAKE_SYSTEM_NAME Linux)
+        set(CMAKE_SYSTEM_PROCESSOR arm)
+        set(CMAKE_C_COMPILER ${{ matrix.arch.compiler }}-gcc)
+        set(CMAKE_CXX_COMPILER ${{ matrix.arch.compiler }}-g++)
+        set(CMAKE_FIND_ROOT_PATH /usr/${{ matrix.arch.compiler }})
+        set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+        set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+        set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+        set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+        EOF
+    
+    - name: Configure CMake for ARM
+      run: |
+        cmake -B build-${{ matrix.arch.name }} \
+              -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-${{ matrix.arch.name }}.cmake \
+              -DCMAKE_BUILD_TYPE=Release
+    
+    - name: Build for ARM
+      run: cmake --build build-${{ matrix.arch.name }} --config Release -j$(nproc)
+    
+    - name: Upload ARM Build Artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: camera-service-${{ matrix.arch.name }}
+        path: build-${{ matrix.arch.name }}/src/camera-service/camera-service
+
+  # Static analysis (optional but professional)
+  lint:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install clang-tidy
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang-tidy
+    
+    - name: Configure CMake
+      run: cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+    
+    - name: Run clang-tidy
+      run: |
+        # Run clang-tidy on source files
+        # clang-tidy src/camera-service/*.cpp -p build
+        echo "Static analysis placeholder - will be enabled as code grows"
